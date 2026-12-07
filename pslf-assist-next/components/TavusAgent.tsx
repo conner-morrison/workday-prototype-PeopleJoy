@@ -8,7 +8,10 @@ import { DEMO_ACTIONS, PAGES, TARGETS, demoController, type DemoAction, type Dem
 /** Tavus Widget deployment (not a secret). Leave empty to render nothing. */
 const DEPLOYMENT_ID = "76b24a26-7088-4230-aa22-44375abf2371";
 
-const pageLabel = (path: string) => PAGES[path] ?? path;
+/** Page-level overrides merged over the deployment's portal settings. */
+const OVERRIDE_CONFIG = JSON.stringify({ customization: { branding: { hide_tavus_badge: true } } });
+
+const pageLabel =(path: string) => PAGES[path] ?? path;
 
 const contextFor = (path: string) =>
   `The visitor is on the PSLF Assist concept website, currently viewing the "${pageLabel(path)}" page (${path}). ` +
@@ -160,5 +163,5 @@ export default function TavusAgent() {
   }, [path]);
 
   if (!DEPLOYMENT_ID) return null;
-  return <tavus-widget deployment-id={DEPLOYMENT_ID} conversational-context={contextFor(path)} />;
+  return <tavus-widget deployment-id={DEPLOYMENT_ID} override-config={OVERRIDE_CONFIG} conversational-context={contextFor(path)} />;
 }
