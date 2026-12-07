@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import FormPaper from "./FormPaper";
 import SignaturePad from "./SignaturePad";
 import { OFFICIAL, PERIODS, REVIEWER, SECURITY_CONTEXT, STAGES, WORKER } from "@/lib/data";
-import { fmtDate, initialFlow, openFlags, periodOf, rangeOf, reducer, runChecks, type Action, type FlowState } from "@/lib/flow";
+import { fmtDate, initialFlow, openFlags, periodOf, rangeOf, reducer, runChecks, type Action, type FlowState, type Stage } from "@/lib/flow";
+import { registerDemo, type DemoResult } from "@/lib/tour";
 
 function Who({ initials, name, role }: { initials: string; name: string; role: string }) {
   return (
@@ -17,7 +18,7 @@ function Who({ initials, name, role }: { initials: string; name: string; role: s
 
 function Rail({ stage }: { stage: number }) {
   return (
-    <div className="rail">
+    <div className="rail" data-tour="flow-stages">
       <div className="fill" style={{ width: `${((stage - 1) / 3) * 75}%` }} />
       <div className="token" aria-hidden="true" style={{ left: `${12.5 + (stage - 1) * 25}%` }}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 13h7M9 17h5" /></svg>
@@ -47,7 +48,7 @@ function RequestStep({ s, d }: StepProps) {
       </div>
       <h2>Request PSLF employment certification</h2>
       <p className="note" style={{ margin: "8px 0 16px" }}>These are your employment periods as Workday records them. Pick one, or request different dates.</p>
-      <div className="opts">
+      <div className="opts" data-tour="period-list">
         {PERIODS.map((p) => (
           <label key={p.id} className="opt">
             <input type="radio" name="period" value={p.id} checked={s.sel === p.id} onChange={() => d({ type: "select", id: p.id })} />
@@ -90,7 +91,7 @@ function ReviewStep({ s, d }: StepProps) {
         <span className="chip info">AI</span>
         <span><b>Suggestions, not decisions.</b> Checks run on Workday records. The AI writes the explanation. You resolve each flag, and your note goes in the audit trail.</span>
       </div>
-      <div className="checks">
+      <div className="checks" data-tour="checks">
         {checks.map((c) => {
           const note = s.res[c.id];
           const label = c.kind === "ok" ? "Pass" : c.kind === "warn" ? (note ? "Resolved" : "Needs review") : "Note";
@@ -113,7 +114,7 @@ function ReviewStep({ s, d }: StepProps) {
         })}
       </div>
       <div className="act lg">
-        <button className="btn pri" type="button" disabled={open > 0} onClick={() => d({ type: "approve" })}>Approve for certification</button>
+        <button className="btn pri" type="button" data-tour="approve-button" disabled={open > 0} onClick={() => d({ type: "approve" })}>Approve for certification</button>
         <button className="btn" type="button" onClick={() => d({ type: "return" })}>Return to employee</button>
       </div>
     </>
@@ -138,7 +139,7 @@ function SignStep({ s, d }: StepProps) {
         <span className="chip info">Step-up sign-in verified</span>
       </div>
       <h2>Certify and sign</h2>
-      <div className="opts spaced">
+      <div className="opts spaced" data-tour="sign-routes">
         <label className="opt">
           <input type="radio" name="route" checked={s.route === "help"} onChange={() => d({ type: "route", route: "help" })} />
           <span><b>PSLF Help Tool e-sign</b><span className="m">FSA emails the official an e-sign request. The app shows the verified data beside it.</span></span>
@@ -151,7 +152,7 @@ function SignStep({ s, d }: StepProps) {
         </label>
       </div>
       <FormPaper period={periodOf(s)} range={rangeOf(s)} signature={signature} />
-      <label className="attest" htmlFor="attest">
+      <label className="attest" htmlFor="attest" data-tour="attestation">
         <input ref={attestRef} type="checkbox" id="attest" checked={s.attest} onChange={(e) => d({ type: "attest", on: e.target.checked })} />
         <span>I am authorized to certify employment for this employer, and I have reviewed the dates, hours and employer certifications on this form.</span>
       </label>
@@ -182,7 +183,7 @@ function DoneStep({ s, d }: StepProps) {
           <p className="note" style={{ margin: "6px 0 0" }}>Delivered to her Workday inbox and stored on the PSLF Request as an attachment.</p>
         </div>
       </div>
-      <div className="kpis">
+      <div className="kpis" data-tour="outcome-tiles">
         <div><b>4 min</b><span>HR hands-on time</span></div>
         <div><b>1</b><span>flag caught before FSA</span></div>
         <div><b>0</b><span>fields retyped</span></div>
@@ -194,22 +195,96 @@ function DoneStep({ s, d }: StepProps) {
   );
 }
 
+const STAGE_NAME: Record<Stage, string> = { 1: "Stage 1, Form requested", 2: "Stage 2, HR review", 3: "Stage 3, Certify and sign", 4: "Stage 4, Form returned" };
+
+/** Lets the Tavus agent drive the flow through its demo_step tool. */
+function useDemoController(s: FlowState, d: (a: Action) => void) {
+  const ref = useRef(s);
+  ref.current = s;
+  useEffect(() => {
+    registerDemo((action, period) => {
+      let cur = ref.current;
+      const apply = (a: Action) => {
+        cur = reducer(cur, a);
+        d(a);
+      };
+      const wrong = (need: Stage): DemoResult => ({ ok: false, message: `The flow is at ${STAGE_NAME[cur.stage]}; this action needs ${STAGE_NAME[need]}.` });
+      let result: DemoResult;
+      switch (action) {
+        case "choose_period": {
+          if (cur.stage !== 1) { result = wrong(1); break; }
+          const p = PERIODS.find((x) => x.id === period);
+          if (!p) { result = { ok: false, message: "Unknown period. Use p1, p2 or p3." }; break; }
+          apply({ type: "custom", on: false });
+          apply({ type: "select", id: p.id });
+          result = { ok: true, message: `Selected ${p.role} at ${p.org}, ${fmtDate(p.start)} to ${fmtDate(p.end)}, ${p.status}, ${p.hrs} hours a week.` };
+          break;
+        }
+        case "submit": {
+          if (cur.stage !== 1) { result = wrong(1); break; }
+          apply({ type: "submit" });
+          const flags = openFlags(cur).map((c) => c.title);
+          result = { ok: true, message: `Submitted. Now at ${STAGE_NAME[2]}. ${flags.length ? `Flags needing review: ${flags.join("; ")}.` : "No flags; ready to approve."}` };
+          break;
+        }
+        case "resolve_flags": {
+          if (cur.stage !== 2) { result = wrong(2); break; }
+          const flags = openFlags(cur);
+          flags.forEach((c) => apply({ type: "resolve", id: c.id, note: "Adjusted and noted; employee notified" }));
+          result = { ok: true, message: flags.length ? `Resolved ${flags.length} flag(s) with a reviewer note: ${flags.map((c) => c.title).join("; ")}. Approve is now enabled.` : "No open flags to resolve." };
+          break;
+        }
+        case "approve": {
+          if (cur.stage !== 2) { result = wrong(2); break; }
+          const flags = openFlags(cur);
+          if (flags.length) { result = { ok: false, message: `Approve is disabled: ${flags.length} flag(s) still need a reviewer decision (${flags.map((c) => c.title).join("; ")}).` }; break; }
+          apply({ type: "approve" });
+          result = { ok: true, message: `Approved. Now at ${STAGE_NAME[3]}, with ${OFFICIAL.name}.` };
+          break;
+        }
+        case "return": {
+          if (cur.stage !== 2) { result = wrong(2); break; }
+          apply({ type: "return" });
+          result = { ok: true, message: `Returned to the employee with a note. Back at ${STAGE_NAME[1]}.` };
+          break;
+        }
+        case "sign": {
+          if (cur.stage !== 3) { result = wrong(3); break; }
+          apply({ type: "route", route: "help" });
+          apply({ type: "attest", on: true });
+          apply({ type: "sign" });
+          result = { ok: true, message: `Authority statement confirmed and signed through the PSLF Help Tool e-sign route. Now at ${STAGE_NAME[4]}: the form is in ${WORKER.name}'s Workday inbox.` };
+          break;
+        }
+        case "reset":
+          apply({ type: "reset" });
+          result = { ok: true, message: `Flow reset to ${STAGE_NAME[1]}. The audit trail is kept.` };
+          break;
+      }
+      ref.current = cur;
+      return result;
+    });
+    return () => registerDemo(null);
+  }, [d]);
+}
+
 export default function FlowDemo() {
   const [s, d] = useReducer(reducer, undefined, () => initialFlow());
+  useDemoController(s, d);
   const Step = { 1: RequestStep, 2: ReviewStep, 3: SignStep, 4: DoneStep }[s.stage];
   return (
     <>
       <Rail stage={s.stage} />
       <div className="app">
-        <div className="card" aria-live="polite"><Step s={s} d={d} /></div>
+        <div className="card" aria-live="polite" data-tour="flow-step"><Step s={s} d={d} /></div>
         <aside className="side">
-          <div className="card">
+          <div className="card" data-tour="security-panel">
             <h3>Who can see this step</h3>
             <div className="sec">
               {SECURITY_CONTEXT[s.stage].map(([k, v]) => <div key={k}><span>{k}</span><span>{v}</span></div>)}
             </div>
           </div>
-          <div className="card">
+          <div className="card" data-tour="audit-trail">
             <h3>Audit trail</h3>
             <ol className="log">
               {s.log.map((l, i) => (

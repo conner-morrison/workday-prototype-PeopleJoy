@@ -205,3 +205,8 @@ footer { border-top: 1px solid var(--line); padding: 22px 0 36px; font-size: 14p
   .stack td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 3px 0; text-align: right; }
   .stack td::before { content: attr(data-l); color: var(--mute); text-align: left; }
 }
+
+/* Element the Tavus agent is pointing at */
+.tour-hl { outline: 3px solid var(--blue); outline-offset: 6px; border-radius: 10px; animation: tour-pulse 1.3s ease-in-out 3; scroll-margin: 24px; }
+@keyframes tour-pulse { 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .tour-hl { animation: none; } }

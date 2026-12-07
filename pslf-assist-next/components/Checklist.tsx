@@ -31,14 +31,14 @@ export default function Checklist() {
 
   return (
     <>
-      <div className="card" style={{ marginBottom: 18 }}>
+      <div className="card" style={{ marginBottom: 18 }} data-tour="checklist-progress">
         <div className="meter-head">
           <b>{pct}% ready · {done} of {TOTAL}</b>
           <button className="btn" type="button" onClick={() => save({})}>Clear ticks</button>
         </div>
         <div className="meter"><i style={{ width: `${pct}%` }} /></div>
       </div>
-      <div className="cl">
+      <div className="cl" data-tour="checklist">
         {CHECKLIST.map(([group, items], gi) => (
           <fieldset key={group}>
             <legend>{group}</legend>
